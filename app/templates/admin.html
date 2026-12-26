@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block title %}Knowledge Admin · PSG Smart Campus{% endblock %}
+{% block body %}
+<div class="admin-shell">
+  <header class="admin-top"><a class="brand" href="/"><div class="brand-mark">P<span>✦</span></div><div><b>PSG <em>SMART</em></b><small>KNOWLEDGE CONTROL</small></div></a><div><span class="admin-live">● SYSTEM ONLINE</span><a class="admin-shortcut" href="/">Open assistant ↗</a><a class="admin-shortcut" href="/admin/logout">Sign out</a></div></header>
+  <main class="admin-content">
+    <div class="eyebrow"><span></span> ADMINISTRATION / KNOWLEDGE BASE</div><h1>Campus knowledge,<br><span>always up to date.</span></h1>
+    <p class="admin-intro">Add official updates and documents. New entries become searchable by the assistant immediately.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{category}}">{{message}}</div>{% endfor %}{% endwith %}
+    <div class="stats-row"><div class="stat-card"><small>KNOWLEDGE RECORDS</small><strong>{{ total }}</strong><span>Searchable entries</span></div><div class="stat-card"><small>UPLOAD LIMIT</small><strong>12 MB</strong><span>PDF or TXT documents</span></div><div class="stat-card"><small>ASSISTANT STATUS</small><strong class="status-green">● Active</strong><span>Updates apply instantly</span></div></div>
+    <div class="admin-grid">
+      <section class="admin-card"><div class="card-heading"><span class="quick-icon violet">＋</span><div><h2>Add information</h2><small>Write a verified college update</small></div></div>
+        <form method="post" action="/admin/add"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Title</label><input name="title" required placeholder="e.g. Updated admission notice">
+          <label>Information</label><textarea name="content" rows="7" required placeholder="Enter accurate college information..."></textarea>
+          <label>Official source URL (optional)</label><input type="url" name="source_url" placeholder="https://www.psgcas.ac.in/...">
+          <button class="primary-btn" type="submit">Save knowledge entry →</button>
+        </form>
+      </section>
+      <section class="admin-card"><div class="card-heading"><span class="quick-icon cyan">⇧</span><div><h2>Upload a document</h2><small>PDF or text file ingestion</small></div></div>
+        <form method="post" action="/admin/upload" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Choose file</label><input type="file" name="document" accept=".pdf,.txt" required>
+          <div class="upload-zone"><div>⇧</div><b>Upload college documents</b><small>PDF / TXT · Maximum 12 MB</small></div>
+          <button class="primary-btn" type="submit">Upload & index document →</button>
+        </form>
+        <p class="security-tip">Only upload material you are authorized to share. Remove outdated or incorrect entries.</p>
+      </section>
+    </div>
+    <section class="admin-card knowledge-table"><div class="card-heading"><div><h2>Knowledge library</h2><small>Recent records · {{ total }} total</small></div></div>
+      {% for item in chunks %}
+      <details class="knowledge-item"><summary><span>{{ item.title }}</span><small>{{ item.source }} · #{{ item.id }}</small></summary>
+        <form method="post" action="/admin/edit/{{ item.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Title</label><input name="title" value="{{ item.title }}" required>
+          <label>Content</label><textarea name="content" rows="5" required>{{ item.content }}</textarea>
+          <label>Source URL</label><input name="source_url" value="{{ item.source_url or '' }}">
+          <button class="secondary-btn" type="submit">Save changes</button>
+        </form>
+        <form method="post" action="/admin/delete/{{ item.id }}" onsubmit="return confirm('Delete this knowledge record?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger-btn">Delete record</button></form>
+      </details>
+      {% else %}<p class="security-tip">No knowledge records yet.</p>{% endfor %}
+    </section>
+  </main>
+</div>
+{% endblock %}

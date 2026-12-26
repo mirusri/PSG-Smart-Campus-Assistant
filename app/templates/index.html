@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="brand-mark">P<span>✦</span></div><div><b>PSG <em>SMART</em></b><small>CAMPUS INTELLIGENCE</small></div></div>
+    <button class="new-chat" id="newChat">＋ <span>New conversation</span></button>
+    <div class="side-label">EXPLORE</div>
+    <button class="side-link active" data-prompt="Tell me about PSG College of Arts & Science.">✧ <span>Campus assistant</span></button>
+    <button class="side-link" data-prompt="What undergraduate programmes are available?">▦ <span>Courses & departments</span></button>
+    <button class="side-link" data-prompt="Tell me about admissions and eligibility.">⌁ <span>Admissions guide</span></button>
+    <button class="side-link" data-prompt="What hostel facilities are available?">⌂ <span>Campus life</span></button>
+    <div class="side-label history-label">RECENT CHATS</div>
+    <div class="history-list" id="historyList"><div class="history-empty">Your conversations appear here.</div></div>
+    <div class="sidebar-bottom">
+      <a class="side-link" href="/admin/login">⚙ <span>Admin portal</span></a>
+      <div class="profile-mini"><div class="avatar">P</div><div><b>PSG CAS</b><small>Official information assistant</small></div><span class="online-dot"></span></div>
+    </div>
+  </aside>
+  <main class="main-panel">
+    <header class="topbar">
+      <button class="icon-btn mobile-menu" id="menuToggle" aria-label="Open menu">☰</button>
+      <div class="top-context"><span class="live-pulse"></span> PSG CAMPUS KNOWLEDGE <span class="top-divider">/</span> AI ASSISTANT</div>
+      <div class="top-actions">
+        <select id="languageSelect" class="language-select" aria-label="Response language">
+          <option value="auto">Auto detect</option><option value="en">English</option><option value="ta">தமிழ்</option>
+          <option value="thanglish">Tanglish</option><option value="hi">हिन्दी</option><option value="te">తెలుగు</option><option value="ml">മലയാളം</option>
+        </select>
+        <button class="icon-btn" id="exportBtn" title="Export chat as PDF">⇩</button>
+        <button class="icon-btn" id="themeToggle" title="Toggle light/dark">◐</button>
+        <a class="admin-shortcut" href="/admin/login">Admin ↗</a>
+      </div>
+    </header>
+    <section class="chat-scroll" id="chatScroll">
+      <div class="welcome" id="welcome">
+        <div class="orb-wrap"><div class="orb-ring ring-a"></div><div class="orb-ring ring-b"></div><div class="orb-core"><span>✦</span></div><div class="orb-spark spark-a"></div><div class="orb-spark spark-b"></div></div>
+        <div class="eyebrow"><span></span> YOUR CAMPUS. ONE INTELLIGENT GUIDE.</div>
+        <h1>Discover your campus<br><span>in a smarter way.</span></h1>
+        <p class="welcome-copy">Vanakkam! I'm your PSG Smart Campus Assistant.<br>Ask me about courses, admissions, campus life and more.</p>
+        <div class="quick-grid">
+          <button class="quick-card" data-prompt="What courses are available at PSG CAS?"><span class="quick-icon violet">▦</span><b>Courses & programmes</b><small>Explore UG, PG and research</small><i>↗</i></button>
+          <button class="quick-card" data-prompt="How can I apply for admission?"><span class="quick-icon cyan">⌁</span><b>Admission help</b><small>Eligibility and application</small><i>↗</i></button>
+          <button class="quick-card" data-prompt="Tell me about hostel facilities and accommodation."><span class="quick-icon pink">⌂</span><b>Hostel & campus</b><small>Facilities and student life</small><i>↗</i></button>
+          <button class="quick-card" data-prompt="What placement and internship support does PSG provide?"><span class="quick-icon gold">↗</span><b>Placements & careers</b><small>Training and opportunities</small><i>↗</i></button>
+        </div>
+        <div class="trust-note"><span>✧</span> Answers grounded in college documents and trusted sources</div>
+      </div>
+      <div class="messages" id="messages"></div>
+    </section>
+    <footer class="composer-area">
+      <div class="composer-wrap">
+        <div class="composer-tools"><span class="tool-status"><span class="live-pulse"></span> READY TO HELP</span><span class="tool-hint">Ask in English, Tamil, Tanglish, Hindi, Telugu or Malayalam</span></div>
+        <form id="chatForm" class="composer">
+          <button type="button" class="attach-btn" id="voiceBtn" title="Voice input">🎙</button>
+          <textarea id="messageInput" rows="1" maxlength="5000" placeholder="Ask anything about PSG College..." aria-label="Your question"></textarea>
+          <button type="button" class="composer-icon" id="clearInput" title="Clear">⌫</button>
+          <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message">➤</button>
+        </form>
+        <div class="composer-foot"><span>✦ PSG Smart Campus Assistant can make mistakes. Verify important details with the college.</span><span>POWERED BY <b>GEMINI AI</b></span></div>
+      </div>
+    </footer>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/app.js') }}"></script>{% endblock %}

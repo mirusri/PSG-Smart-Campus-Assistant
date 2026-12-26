@@ -1,0 +1,120 @@
+import os, uuid, json, io
+from flask import Blueprint, render_template, request, jsonify, session, send_file, abort
+from flask_login import current_user
+from . import db
+from .models import ChatSession, ChatMessage
+from .services import detect_language, retrieve_context, gemini_answer, LANGUAGES
+
+main_bp = Blueprint("main", __name__)
+
+@main_bp.get("/")
+def index():
+    return render_template("index.html", languages=LANGUAGES)
+
+def get_chat():
+    key = session.get("chat_key")
+    chat = ChatSession.query.filter_by(session_key=key).first() if key else None
+    if not chat:
+        key = uuid.uuid4().hex
+        session["chat_key"] = key
+        chat = ChatSession(session_key=key)
+        db.session.add(chat)
+        db.session.commit()
+    return chat
+
+@main_bp.post("/api/chat")
+def chat():
+    payload = request.get_json(silent=True) or {}
+    question = (payload.get("message") or "").strip()
+    if not question or len(question) > 5000:
+        return jsonify({"error": "Please enter a question (maximum 5,000 characters)."}), 400
+    chat_obj = get_chat()
+    requested_language = (payload.get("language") or "auto").strip().lower()
+    language = requested_language if requested_language in {"en", "ta", "thanglish", "hi", "te", "ml"} else detect_language(question)
+    history = [{"role": m.role, "content": m.content} for m in chat_obj.messages[-6:]]
+    db.session.add(ChatMessage(chat_id=chat_obj.id, role="user", content=question, language=language))
+    context = retrieve_context(question)
+    answer, model_used = gemini_answer(question, language, context, history)
+    sources = []
+    for item in context:
+        source = {"title": item.title, "source": item.source, "page": item.page, "url": item.source_url or "https://www.psgcas.ac.in/"}
+        if source not in sources:
+            sources.append(source)
+    db.session.add(ChatMessage(chat_id=chat_obj.id, role="assistant", content=answer, language=language, sources_json=json.dumps(sources)))
+    if chat_obj.title == "New conversation":
+        chat_obj.title = question[:70]
+    db.session.commit()
+    return jsonify({"answer": answer, "language": language, "language_name": LANGUAGES.get(language, "English"),
+                    "sources": sources, "chat_id": chat_obj.session_key, "model": model_used})
+
+@main_bp.get("/api/history")
+def history():
+    chat_obj = get_chat()
+    return jsonify({"messages": [
+        {"role": m.role, "content": m.content, "language": m.language, "sources": json.loads(m.sources_json or "[]")}
+        for m in chat_obj.messages
+    ]})
+
+@main_bp.post("/api/new-chat")
+def new_chat():
+    session.pop("chat_key", None)
+    get_chat()
+    return jsonify({"ok": True})
+
+@main_bp.post("/api/regenerate")
+def regenerate():
+    chat_obj = get_chat()
+    previous = [m for m in chat_obj.messages if m.role == "user"]
+    if not previous:
+        return jsonify({"error": "No question to regenerate."}), 400
+    question = previous[-1].content
+    language = detect_language(question)
+    context = retrieve_context(question)
+    answer, model_used = gemini_answer(question, language, context)
+    sources = [{"title": c.title, "source": c.source, "page": c.page, "url": c.source_url or "https://www.psgcas.ac.in/"} for c in context]
+    db.session.add(ChatMessage(chat_id=chat_obj.id, role="assistant", content=answer, language=language, sources_json=json.dumps(sources)))
+    db.session.commit()
+    return jsonify({"answer": answer, "language": language, "sources": sources, "model": model_used})
+
+@main_bp.post("/api/tts")
+def text_to_speech():
+    payload = request.get_json(silent=True) or {}
+    text = (payload.get("text") or "").strip()
+    language = (payload.get("language") or "en").strip().lower()
+    if not text or len(text) > 4000:
+        return jsonify({"error": "Text must contain 1–4,000 characters."}), 400
+    lang_map = {"en": "en", "ta": "ta", "thanglish": "ta", "hi": "hi", "te": "te", "ml": "ml"}
+    try:
+        from gtts import gTTS
+        audio = io.BytesIO()
+        gTTS(text=text, lang=lang_map.get(language, "en"), slow=False).write_to_fp(audio)
+        audio.seek(0)
+        return send_file(audio, mimetype="audio/mpeg", as_attachment=False, download_name="psg-answer.mp3")
+    except Exception:
+        return jsonify({"error": "Online voice generation is unavailable. Use the browser voice fallback."}), 503
+
+@main_bp.get("/api/export")
+def export_chat():
+    chat_obj = get_chat()
+    lines = ["PSG SMART CAMPUS ASSISTANT", chat_obj.title, ""]
+    for m in chat_obj.messages:
+        lines += [m.role.upper(), m.content, ""]
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib import colors
+        from reportlab.lib.units import mm
+        buffer = io.BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm)
+        styles = getSampleStyleSheet()
+        story = [Paragraph("PSG SMART CAMPUS ASSISTANT", styles["Title"]), Spacer(1, 10)]
+        for m in chat_obj.messages:
+            role = "You" if m.role == "user" else "Assistant"
+            safe = (m.content.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\n","<br/>"))
+            story += [Paragraph(f"<b>{role}</b>", styles["Heading3"]), Paragraph(safe, styles["BodyText"]), Spacer(1, 8)]
+        doc.build(story)
+        buffer.seek(0)
+        return send_file(buffer, mimetype="application/pdf", as_attachment=True, download_name="psg-chat-history.pdf")
+    except Exception:
+        return jsonify({"error": "PDF export dependency is unavailable. Install reportlab."}), 503

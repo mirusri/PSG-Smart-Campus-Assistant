@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Admin Login · PSG Smart Campus{% endblock %}
+{% block body %}
+<div class="admin-login-wrap"><div class="login-card">
+  <a class="back-link" href="/">← Back to assistant</a>
+  <div class="brand login-brand"><div class="brand-mark">P<span>✦</span></div><div><b>PSG <em>SMART</em></b><small>ADMIN CONTROL CENTER</small></div></div>
+  <div class="eyebrow"><span></span> SECURE ACCESS</div><h1>Welcome back.</h1><p>Sign in to manage the campus knowledge base.</p>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{category}}">{{message}}</div>{% endfor %}{% endwith %}
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Admin username</label><input name="username" required autocomplete="username" placeholder="Enter username">
+    <label>Password</label><input type="password" name="password" required autocomplete="current-password" placeholder="Enter password">
+    <button class="primary-btn" type="submit">Access dashboard <span>→</span></button>
+  </form><small class="security-tip">Admin credentials are configured in your private .env file.</small>
+</div></div>
+{% endblock %}
