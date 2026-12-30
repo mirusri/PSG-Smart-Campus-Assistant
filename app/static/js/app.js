@@ -2,6 +2,7 @@
 /* =====================================================
    PSG SMART CAMPUS ASSISTANT
    PREMIUM FRONTEND JAVASCRIPT
+   RECENT CHATS + CHAT HISTORY ENABLED
 ===================================================== */
 
 const $ = (selector) => document.querySelector(selector);
@@ -12,11 +13,36 @@ const messages = $("#messages");
 const welcome = $("#welcome");
 const scroll = $("#chatScroll");
 const sendBtn = $("#sendBtn");
+const languageSelect = $("#languageSelect");
+const historyList = $("#historyList");
 
 let busy = false;
 let recognition = null;
 let lastQuestion = "";
-let typingTimers = new Set();
+let animationId = null;
+let toastTimer = null;
+
+/* =====================================================
+   LANGUAGE SETTINGS
+===================================================== */
+
+const languageCodes = {
+    en: "en-IN",
+    ta: "ta-IN",
+    thanglish: "ta-IN",
+    hi: "hi-IN",
+    te: "te-IN",
+    ml: "ml-IN",
+    auto: "en-IN"
+};
+
+function getSelectedLanguage() {
+    return languageSelect?.value || "auto";
+}
+
+function getSpeechLanguage(language) {
+    return languageCodes[language] || "en-IN";
+}
 
 /* =====================================================
    TOAST NOTIFICATION
@@ -24,24 +50,24 @@ let typingTimers = new Set();
 
 function toast(message) {
     const el = $("#toast");
-
     if (!el) return;
 
     el.textContent = message;
     el.classList.add("show");
 
-    setTimeout(() => {
+    clearTimeout(toastTimer);
+
+    toastTimer = setTimeout(() => {
         el.classList.remove("show");
     }, 2600);
 }
-
 
 /* =====================================================
    SAFE HTML
 ===================================================== */
 
 function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, char => ({
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
         "&": "&amp;",
         "<": "&lt;",
         ">": "&gt;",
@@ -49,7 +75,6 @@ function escapeHtml(value) {
         "'": "&#39;"
     })[char]);
 }
-
 
 /* =====================================================
    SAFE URL
@@ -62,42 +87,122 @@ function safeUrl(value) {
             window.location.origin
         );
 
-        if (url.protocol === "https:" || url.protocol === "http:") {
+        if (
+            url.protocol === "https:" ||
+            url.protocol === "http:"
+        ) {
             return escapeHtml(url.href);
         }
     } catch (error) {
-        // Use the official college website as fallback.
+        // Official website fallback.
     }
 
     return "https://www.psgcas.ac.in/";
 }
 
-
 /* =====================================================
-   TEXT FORMATTER
+   TEXT FORMATTING
 ===================================================== */
 
-function formatText(text) {
-    let safe = escapeHtml(text || "");
+function formatInline(text) {
+    let safe = escapeHtml(text);
 
-    // Bold text
-    safe = safe.replace(
-        /\*\*(.*?)\*\*/g,
-        "<strong>$1</strong>"
-    );
-
-    // Inline code
     safe = safe.replace(
         /`([^`]+)`/g,
         "<code>$1</code>"
     );
 
-    // Line breaks
-    safe = safe.replace(/\n/g, "<br>");
+    safe = safe.replace(
+        /\*\*(.*?)\*\*/g,
+        "<strong>$1</strong>"
+    );
+
+    safe = safe.replace(
+        /(^|[^*])\*([^*\n]+)\*/g,
+        "$1<em>$2</em>"
+    );
 
     return safe;
 }
 
+function formatText(text) {
+    const lines = String(text || "")
+        .replace(/\r/g, "")
+        .split("\n");
+
+    let html = "";
+    let listOpen = false;
+    let orderedOpen = false;
+
+    function closeLists() {
+        if (listOpen) {
+            html += "</ul>";
+            listOpen = false;
+        }
+
+        if (orderedOpen) {
+            html += "</ol>";
+            orderedOpen = false;
+        }
+    }
+
+    lines.forEach(line => {
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+            closeLists();
+            return;
+        }
+
+        const heading = trimmed.match(/^#{1,6}\s+(.+)$/);
+
+        if (heading) {
+            closeLists();
+            html += `<h3>${formatInline(heading[1])}</h3>`;
+            return;
+        }
+
+        const bullet = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+
+        if (bullet) {
+            if (orderedOpen) {
+                closeLists();
+            }
+
+            if (!listOpen) {
+                html += "<ul>";
+                listOpen = true;
+            }
+
+            html += `<li>${formatInline(bullet[1])}</li>`;
+            return;
+        }
+
+        const numbered = trimmed.match(/^\d+[.)]\s+(.+)$/);
+
+        if (numbered) {
+            if (listOpen) {
+                closeLists();
+            }
+
+            if (!orderedOpen) {
+                html += "<ol>";
+                orderedOpen = true;
+            }
+
+            html += `<li>${formatInline(numbered[1])}</li>`;
+            return;
+        }
+
+        closeLists();
+
+        html += `<p>${formatInline(trimmed)}</p>`;
+    });
+
+    closeLists();
+
+    return html;
+}
 
 /* =====================================================
    SCROLL
@@ -112,28 +217,22 @@ function scrollToBottom() {
     });
 }
 
-
 /* =====================================================
    TYPEWRITER EFFECT
 ===================================================== */
 
 function typeText(element, text) {
-
     if (!element) return;
 
     let index = 0;
 
     const speed = Math.max(
         2,
-        Math.ceil(text.length / 100)
+        Math.ceil(text.length / 120)
     );
 
     function step() {
-
-        index = Math.min(
-            text.length,
-            index + speed
-        );
+        index = Math.min(text.length, index + speed);
 
         element.innerHTML =
             formatText(text.slice(0, index)) +
@@ -146,27 +245,23 @@ function typeText(element, text) {
         scrollToBottom();
 
         if (index < text.length) {
-            const timer = requestAnimationFrame(step);
-            typingTimers.add(timer);
+            requestAnimationFrame(step);
         }
     }
 
     step();
 }
 
-
 /* =====================================================
    SOURCE RENDERING
 ===================================================== */
 
 function renderSources(sources) {
-
     if (!Array.isArray(sources) || !sources.length) {
         return "";
     }
 
     const links = sources.map(source => {
-
         const url = safeUrl(source.url);
 
         const title = escapeHtml(
@@ -184,7 +279,6 @@ function renderSources(sources) {
                 ${title}${page} ↗
             </a>
         `;
-
     }).join("");
 
     return `
@@ -194,7 +288,6 @@ function renderSources(sources) {
         </div>
     `;
 }
-
 
 /* =====================================================
    MESSAGE RENDERING
@@ -207,10 +300,9 @@ function renderMessage(
     language = "en",
     animate = false
 ) {
+    if (!messages) return null;
 
-    if (welcome) {
-        welcome.classList.add("hidden");
-    }
+    welcome?.classList.add("hidden");
 
     const row = document.createElement("article");
 
@@ -265,7 +357,6 @@ function renderMessage(
             </div>
 
             ${sourceHtml}
-
             ${actions}
 
         </div>
@@ -288,13 +379,157 @@ function renderMessage(
     return row;
 }
 
+/* =====================================================
+   RECENT CHATS — LOAD AND DISPLAY
+===================================================== */
+
+async function refreshConversations() {
+    if (!historyList) return;
+
+    try {
+        const response = await fetch("/api/conversations", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Unable to load conversations.");
+        }
+
+        const data = await response.json();
+
+        const conversations = data.conversations || [];
+
+        historyList.innerHTML = "";
+
+        if (!conversations.length) {
+            historyList.innerHTML = `
+                <div class="history-empty">
+                    Your conversations appear here.
+                </div>
+            `;
+
+            return;
+        }
+
+        conversations.forEach(chat => {
+            const button = document.createElement("button");
+
+            button.type = "button";
+            button.className = "history-item";
+
+            if (chat.active) {
+                button.classList.add("active");
+            }
+
+            button.dataset.chatId = chat.id;
+
+            button.innerHTML = `
+                <span class="history-icon">◷</span>
+                <span class="history-title"></span>
+            `;
+
+            button.querySelector(".history-title").textContent =
+                chat.title || "New conversation";
+
+            historyList.appendChild(button);
+        });
+
+    } catch (error) {
+        console.error("Recent chats error:", error);
+
+        historyList.innerHTML = `
+            <div class="history-empty">
+                Unable to load recent chats.
+            </div>
+        `;
+    }
+}
+
+/* =====================================================
+   OPEN PREVIOUS CONVERSATION
+===================================================== */
+
+async function openConversation(chatId) {
+    if (!chatId || busy) return;
+
+    try {
+        const response = await fetch("/api/open-chat", {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": window.APP_CSRF
+            },
+
+            body: JSON.stringify({
+                chat_id: chatId
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "Unable to open conversation."
+            );
+        }
+
+        messages.innerHTML = "";
+
+        const chatMessages = data.messages || [];
+
+        if (chatMessages.length) {
+            welcome?.classList.add("hidden");
+
+            chatMessages.forEach(message => {
+                renderMessage(
+                    message.role,
+                    message.content,
+                    message.sources || [],
+                    message.language || "en",
+                    false
+                );
+            });
+        } else {
+            welcome?.classList.remove("hidden");
+        }
+
+        const lastUserMessage = [...chatMessages]
+            .reverse()
+            .find(message => message.role === "user");
+
+        lastQuestion = lastUserMessage
+            ? lastUserMessage.content
+            : "";
+
+        await refreshConversations();
+
+        scrollToBottom();
+
+        $("#sidebar")?.classList.remove("open");
+
+    } catch (error) {
+        toast(error.message);
+    }
+}
+
+/* =====================================================
+   RECENT CHAT CLICK EVENT
+===================================================== */
+
+historyList?.addEventListener("click", event => {
+    const item = event.target.closest(".history-item");
+
+    if (!item) return;
+
+    openConversation(item.dataset.chatId);
+});
 
 /* =====================================================
    THINKING INDICATOR
 ===================================================== */
 
 function showThinking() {
-
     $("#thinking")?.remove();
 
     const el = document.createElement("article");
@@ -329,17 +564,14 @@ function showThinking() {
     `;
 
     messages.appendChild(el);
-
     scrollToBottom();
 }
-
 
 /* =====================================================
    SEND MESSAGE
 ===================================================== */
 
 async function sendMessage(text) {
-
     text = (text || "").trim();
 
     if (!text || busy) return;
@@ -349,17 +581,17 @@ async function sendMessage(text) {
 
     renderMessage("user", text);
 
-    input.value = "";
-    input.style.height = "auto";
+    if (input) {
+        input.value = "";
+        input.style.height = "auto";
+    }
 
-    sendBtn.disabled = true;
+    if (sendBtn) sendBtn.disabled = true;
 
     showThinking();
 
     try {
-
         const response = await fetch("/api/chat", {
-
             method: "POST",
 
             headers: {
@@ -368,13 +600,9 @@ async function sendMessage(text) {
             },
 
             body: JSON.stringify({
-
                 message: text,
-
-                language: $("#languageSelect")?.value || "auto"
-
+                language: getSelectedLanguage()
             })
-
         });
 
         const data = await response.json();
@@ -388,21 +616,23 @@ async function sendMessage(text) {
         }
 
         if (!data.answer) {
-            throw new Error("The assistant returned an empty response.");
+            throw new Error(
+                "The assistant returned an empty response."
+            );
         }
 
-        const row = renderMessage(
+        renderMessage(
             "assistant",
             data.answer,
             data.sources || [],
-            data.language || "en",
+            data.language || getSelectedLanguage(),
             true
         );
 
-        row.dataset.answer = data.answer;
+        // Refresh Recent Chats after saving the conversation.
+        await refreshConversations();
 
     } catch (error) {
-
         $("#thinking")?.remove();
 
         renderMessage(
@@ -413,122 +643,91 @@ async function sendMessage(text) {
         toast(error.message);
 
     } finally {
-
         busy = false;
 
-        sendBtn.disabled = false;
+        if (sendBtn) sendBtn.disabled = false;
 
-        input.focus();
+        input?.focus();
     }
 }
-
 
 /* =====================================================
    CHAT FORM
 ===================================================== */
 
-if (form) {
-
-    form.addEventListener("submit", event => {
-
-        event.preventDefault();
-
-        sendMessage(input.value);
-
-    });
-
-}
-
+form?.addEventListener("submit", event => {
+    event.preventDefault();
+    sendMessage(input?.value);
+});
 
 /* =====================================================
    AUTO RESIZE INPUT
 ===================================================== */
 
-if (input) {
+input?.addEventListener("input", () => {
+    input.style.height = "auto";
 
-    input.addEventListener("input", () => {
+    input.style.height =
+        Math.min(input.scrollHeight, 130) + "px";
+});
 
-        input.style.height = "auto";
-
-        input.style.height =
-            Math.min(input.scrollHeight, 130) + "px";
-
-    });
-
-
-    input.addEventListener("keydown", event => {
-
-        if (
-            event.key === "Enter" &&
-            !event.shiftKey
-        ) {
-
-            event.preventDefault();
-
-            form.requestSubmit();
-
-        }
-
-    });
-
-}
-
+input?.addEventListener("keydown", event => {
+    if (
+        event.key === "Enter" &&
+        !event.shiftKey
+    ) {
+        event.preventDefault();
+        form?.requestSubmit();
+    }
+});
 
 /* =====================================================
    QUICK PROMPTS
 ===================================================== */
 
 document.querySelectorAll("[data-prompt]").forEach(element => {
-
     element.addEventListener("click", () => {
-
         sendMessage(element.dataset.prompt);
-
     });
-
 });
-
 
 /* =====================================================
    CLEAR INPUT
 ===================================================== */
 
 $("#clearInput")?.addEventListener("click", () => {
+    if (!input) return;
 
     input.value = "";
-
     input.style.height = "auto";
-
     input.focus();
-
 });
-
 
 /* =====================================================
    NEW CONVERSATION
 ===================================================== */
 
 $("#newChat")?.addEventListener("click", async () => {
-
     if (busy) {
         toast("Please wait for the current response.");
         return;
     }
 
     try {
-
         const response = await fetch("/api/new-chat", {
-
             method: "POST",
 
             headers: {
                 "X-CSRFToken": window.APP_CSRF
             }
-
         });
 
+        const data = await response.json();
+
         if (!response.ok) {
-            throw new Error("Could not start a new conversation.");
+            throw new Error(
+                data.error || "Could not start a new conversation."
+            );
         }
 
         messages.innerHTML = "";
@@ -537,23 +736,25 @@ $("#newChat")?.addEventListener("click", async () => {
 
         lastQuestion = "";
 
+        if (input) {
+            input.value = "";
+            input.style.height = "auto";
+        }
+
+        await refreshConversations();
+
         toast("New conversation started.");
 
     } catch (error) {
-
         toast(error.message);
-
     }
-
 });
-
 
 /* =====================================================
    MESSAGE ACTIONS
 ===================================================== */
 
 messages?.addEventListener("click", async event => {
-
     const button = event.target.closest("button[data-action]");
 
     if (!button) return;
@@ -564,62 +765,46 @@ messages?.addEventListener("click", async event => {
 
     const content = row.querySelector(".message-content");
 
-    const text = content?.innerText || "";
+    const text =
+        row.dataset.answer ||
+        content?.innerText ||
+        "";
 
     const action = button.dataset.action;
 
-
-    /* COPY */
-
+    // COPY
     if (action === "copy") {
-
         try {
-
             await navigator.clipboard.writeText(text);
-
             toast("Answer copied.");
-
         } catch (error) {
-
             toast("Unable to copy. Please select the text manually.");
-
         }
-
     }
 
-
-    /* SOUND */
-
+    // SOUND
     if (action === "speak") {
-
-        speak(
-            text,
-            row.dataset.language || "en"
-        );
-
+        speak(text, row.dataset.language || "en");
     }
 
-
-    /* REGENERATE */
-
+    // REGENERATE
     if (action === "regenerate") {
-
         if (busy) return;
 
         button.disabled = true;
 
-        toast("Regenerating answer…");
-
         try {
-
             const response = await fetch("/api/regenerate", {
-
                 method: "POST",
 
                 headers: {
+                    "Content-Type": "application/json",
                     "X-CSRFToken": window.APP_CSRF
-                }
+                },
 
+                body: JSON.stringify({
+                    language: getSelectedLanguage()
+                })
             });
 
             const data = await response.json();
@@ -630,58 +815,40 @@ messages?.addEventListener("click", async event => {
                 );
             }
 
+            if (!data.answer) {
+                throw new Error(
+                    "The assistant returned an empty response."
+                );
+            }
+
             renderMessage(
                 "assistant",
                 data.answer,
                 data.sources || [],
-                data.language || "en",
+                data.language || getSelectedLanguage(),
                 true
             );
 
         } catch (error) {
-
             toast(error.message);
 
         } finally {
-
             button.disabled = false;
-
         }
-
     }
-
 });
-
 
 /* =====================================================
    TEXT TO SPEECH
 ===================================================== */
 
 async function speak(text, language) {
-
     if (!text) return;
 
-    const languageCodes = {
-
-        ta: "ta-IN",
-        thanglish: "ta-IN",
-        hi: "hi-IN",
-        te: "te-IN",
-        ml: "ml-IN",
-        en: "en-IN"
-
-    };
-
-    const selectedLanguage =
-        languageCodes[language] || "en-IN";
-
-
-    /* Try Flask TTS first */
+    const selectedLanguage = getSpeechLanguage(language);
 
     try {
-
         const response = await fetch("/api/tts", {
-
             method: "POST",
 
             headers: {
@@ -690,30 +857,20 @@ async function speak(text, language) {
             },
 
             body: JSON.stringify({
-
                 text: text,
-
                 language: language
-
             })
-
         });
 
         if (response.ok) {
-
             const blob = await response.blob();
 
             const url = URL.createObjectURL(blob);
 
             const audio = new Audio(url);
 
-            audio.onended = () => {
-                URL.revokeObjectURL(url);
-            };
-
-            audio.onerror = () => {
-                URL.revokeObjectURL(url);
-            };
+            audio.onended = () => URL.revokeObjectURL(url);
+            audio.onerror = () => URL.revokeObjectURL(url);
 
             await audio.play();
 
@@ -721,20 +878,12 @@ async function speak(text, language) {
         }
 
     } catch (error) {
-
-        // Use browser speech as fallback.
-
+        // Browser speech fallback.
     }
 
-
-    /* Browser TTS fallback */
-
     if (!("speechSynthesis" in window)) {
-
         toast("Voice output is not supported in this browser.");
-
         return;
-
     }
 
     speechSynthesis.cancel();
@@ -747,7 +896,7 @@ async function speak(text, language) {
 
     const match = voices.find(voice =>
         voice.lang.toLowerCase().startsWith(
-            selectedLanguage.slice(0, 2)
+            selectedLanguage.slice(0, 2).toLowerCase()
         )
     );
 
@@ -756,80 +905,67 @@ async function speak(text, language) {
     }
 
     speechSynthesis.speak(utterance);
-
 }
-
 
 /* =====================================================
    EXPORT CHAT
 ===================================================== */
 
 $("#exportBtn")?.addEventListener("click", () => {
-
     window.location.href = "/api/export";
-
 });
-
 
 /* =====================================================
    DARK / LIGHT THEME
 ===================================================== */
 
-const savedTheme = localStorage.getItem("psg-theme");
+try {
+    const savedTheme = localStorage.getItem("psg-theme");
 
-if (savedTheme === "light") {
+    if (savedTheme === "light") {
+        document.body.classList.add("light-theme");
+    }
 
-    document.body.classList.add("light-theme");
-
+} catch (error) {
+    console.warn("Theme preference unavailable.");
 }
 
 $("#themeToggle")?.addEventListener("click", () => {
-
     document.body.classList.toggle("light-theme");
 
-    const theme = document.body.classList.contains("light-theme")
-        ? "light"
-        : "dark";
+    const theme =
+        document.body.classList.contains("light-theme")
+            ? "light"
+            : "dark";
 
-    localStorage.setItem("psg-theme", theme);
-
+    try {
+        localStorage.setItem("psg-theme", theme);
+    } catch (error) {
+        console.warn("Could not save theme preference.");
+    }
 });
-
 
 /* =====================================================
    MOBILE SIDEBAR
 ===================================================== */
 
 $("#menuToggle")?.addEventListener("click", () => {
-
     $("#sidebar")?.classList.toggle("open");
-
 });
-
-
-/* Close mobile sidebar after choosing an item */
 
 document.querySelectorAll(".side-link").forEach(link => {
-
     link.addEventListener("click", () => {
-
         if (window.innerWidth <= 850) {
-
             $("#sidebar")?.classList.remove("open");
-
         }
-
     });
-
 });
-
 
 /* =====================================================
    VOICE INPUT
 ===================================================== */
 
 function initVoice() {
-
     const voiceButton = $("#voiceBtn");
 
     if (!voiceButton) return;
@@ -839,11 +975,10 @@ function initVoice() {
         window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-
         voiceButton.addEventListener("click", () => {
-
-            toast("Voice input is not supported. Try Chrome.");
-
+            toast(
+                "Voice input is not supported. Please try Chrome."
+            );
         });
 
         return;
@@ -852,92 +987,82 @@ function initVoice() {
     recognition = new SpeechRecognition();
 
     recognition.interimResults = false;
-
     recognition.continuous = false;
-
+    recognition.maxAlternatives = 1;
 
     voiceButton.addEventListener("click", () => {
-
-        const selectedLanguage =
-            $("#languageSelect")?.value || "en";
-
-        const languageCodes = {
-
-            ta: "ta-IN",
-            thanglish: "ta-IN",
-            hi: "hi-IN",
-            te: "te-IN",
-            ml: "ml-IN",
-            en: "en-IN",
-            auto: "en-IN"
-
-        };
-
-        recognition.lang =
-            languageCodes[selectedLanguage] || "en-IN";
-
-        try {
-
-            recognition.start();
-
-            toast("Listening… speak now.");
-
-        } catch (error) {
-
-            toast("Microphone is already active.");
-
+        if (busy) {
+            toast("Please wait for the current response.");
+            return;
         }
 
+        const selectedLanguage = getSelectedLanguage();
+
+        recognition.lang =
+            getSpeechLanguage(selectedLanguage);
+
+        try {
+            recognition.start();
+
+            voiceButton.classList.add("recording");
+
+            toast("🎙 Listening… speak now.");
+
+        } catch (error) {
+            toast("Microphone is already active.");
+        }
     });
 
-
     recognition.onresult = event => {
-
         const transcript =
-            event.results[0][0].transcript;
+            event.results[0][0].transcript.trim();
+
+        if (!transcript) {
+            toast("No speech detected. Please try again.");
+            return;
+        }
 
         input.value = transcript;
 
-        input.dispatchEvent(
-            new Event("input")
-        );
+        input.dispatchEvent(new Event("input"));
 
         input.focus();
 
+        toast("Voice captured successfully.");
     };
 
+    recognition.onerror = event => {
+        voiceButton.classList.remove("recording");
 
-    recognition.onerror = () => {
-
-        toast(
-            "Microphone error. Check browser permission and try again."
-        );
-
+        if (event.error === "not-allowed") {
+            toast("Please allow microphone access in your browser.");
+        } else if (event.error === "no-speech") {
+            toast("No speech detected. Please try again.");
+        } else {
+            toast("Microphone error. Please try again.");
+        }
     };
-
 
     recognition.onend = () => {
-
-        // Recognition session ended.
-
+        voiceButton.classList.remove("recording");
     };
-
 }
 
 initVoice();
 
-
 /* =====================================================
-   LOAD CHAT HISTORY
+   LOAD CHAT HISTORY + RECENT CHATS
 ===================================================== */
 
 (async function loadHistory() {
-
     try {
+        const response = await fetch("/api/history", {
+            cache: "no-store"
+        });
 
-        const response = await fetch("/api/history");
-
-        if (!response.ok) return;
+        if (!response.ok) {
+            throw new Error("Unable to load chat history.");
+        }
 
         const data = await response.json();
 
@@ -945,11 +1070,9 @@ initVoice();
             Array.isArray(data.messages) &&
             data.messages.length
         ) {
-
             welcome?.classList.add("hidden");
 
             data.messages.forEach(message => {
-
                 renderMessage(
                     message.role,
                     message.content,
@@ -957,18 +1080,254 @@ initVoice();
                     message.language || "en",
                     false
                 );
-
             });
 
+            const lastUserMessage = [...data.messages]
+                .reverse()
+                .find(message => message.role === "user");
+
+            if (lastUserMessage) {
+                lastQuestion = lastUserMessage.content;
+            }
         }
 
-    } catch (error) {
+        // Load Recent Chats sidebar.
+        await refreshConversations();
 
-        console.warn(
-            "Chat history could not be loaded:",
-            error
+    } catch (error) {
+        console.error("History loading error:", error);
+
+        toast("Could not load chat history.");
+    }
+})();
+
+/* =====================================================
+   CAMPUS BACKGROUND EFFECTS
+===================================================== */
+
+// Change "snow" to "rain" if required.
+const CAMPUS_WEATHER_EFFECT = "snow";
+
+(function initCampusVisualEffects() {
+
+    if (
+        window.matchMedia(
+            "(prefers-reduced-motion: reduce)"
+        ).matches
+    ) return;
+
+    const canvas = document.createElement("canvas");
+
+    canvas.id = "campus-particles";
+
+    document.body.prepend(canvas);
+
+    const ctx = canvas.getContext("2d");
+
+    if (!ctx) return;
+
+    // Cursor glow.
+    const cursor = document.createElement("div");
+
+    cursor.id = "campus-cursor-glow";
+
+    document.body.appendChild(cursor);
+
+    let width = 0;
+    let height = 0;
+
+    let particles = [];
+
+    const isRain = CAMPUS_WEATHER_EFFECT === "rain";
+
+    const particleCount = Math.min(
+        100,
+        Math.max(
+            35,
+            Math.floor(window.innerWidth / 13)
+        )
+    );
+
+    function resizeCanvas() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+
+        const dpr = Math.min(
+            window.devicePixelRatio || 1,
+            2
         );
 
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
+    function createParticle(randomY = true) {
+        return {
+            x: Math.random() * width,
+
+            y: randomY
+                ? Math.random() * height
+                : -20,
+
+            size: isRain
+                ? Math.random() * 1.1 + 0.5
+                : Math.random() * 2.2 + 0.8,
+
+            speed: isRain
+                ? Math.random() * 5 + 7
+                : Math.random() * 0.8 + 0.3,
+
+            drift: Math.random() * 0.8 - 0.4,
+
+            opacity: Math.random() * 0.3 + 0.12
+        };
+    }
+
+    function initParticles() {
+        particles = Array.from(
+            { length: particleCount },
+            () => createParticle()
+        );
+    }
+
+    function animateFrame() {
+        ctx.clearRect(0, 0, width, height);
+
+        particles.forEach(particle => {
+
+            ctx.beginPath();
+
+            if (isRain) {
+
+                ctx.strokeStyle =
+                    `rgba(145,205,255,${particle.opacity})`;
+
+                ctx.lineWidth = particle.size;
+
+                ctx.moveTo(
+                    particle.x,
+                    particle.y
+                );
+
+                ctx.lineTo(
+                    particle.x - 2,
+                    particle.y + particle.speed * 2
+                );
+
+                ctx.stroke();
+
+                particle.y += particle.speed;
+
+                particle.x += particle.drift - 0.7;
+
+            } else {
+
+                ctx.fillStyle =
+                    `rgba(225,240,255,${particle.opacity})`;
+
+                ctx.shadowBlur = 6;
+
+                ctx.shadowColor =
+                    "rgba(120,200,255,.35)";
+
+                ctx.arc(
+                    particle.x,
+                    particle.y,
+                    particle.size,
+                    0,
+                    Math.PI * 2
+                );
+
+                ctx.fill();
+
+                ctx.shadowBlur = 0;
+
+                particle.y += particle.speed;
+
+                particle.x +=
+                    particle.drift +
+                    Math.sin(particle.y * 0.008) * 0.25;
+            }
+
+            if (
+                particle.y > height + 20 ||
+                particle.x > width + 20 ||
+                particle.x < -20
+            ) {
+                Object.assign(
+                    particle,
+                    createParticle(false)
+                );
+
+                particle.x = Math.random() * width;
+            }
+
+        });
+    }
+
+    function animationLoop() {
+        if (document.hidden) {
+            animationId = null;
+            return;
+        }
+
+        animateFrame();
+
+        animationId =
+            requestAnimationFrame(animationLoop);
+    }
+
+    function startAnimation() {
+        if (animationId !== null) return;
+
+        animationLoop();
+    }
+
+    function stopAnimation() {
+        if (animationId !== null) {
+            cancelAnimationFrame(animationId);
+
+            animationId = null;
+        }
+    }
+
+    // Cursor movement.
+    window.addEventListener("mousemove", event => {
+        cursor.style.left = `${event.clientX}px`;
+        cursor.style.top = `${event.clientY}px`;
+    }, { passive: true });
+
+    // Resize.
+    window.addEventListener("resize", () => {
+        resizeCanvas();
+        initParticles();
+    });
+
+    // Pause animation when tab is hidden.
+    document.addEventListener(
+        "visibilitychange",
+        () => {
+            if (document.hidden) {
+                stopAnimation();
+            } else {
+                startAnimation();
+            }
+        }
+    );
+
+    resizeCanvas();
+
+    initParticles();
+
+    startAnimation();
+
 })();
+
+/* =====================================================
+   END OF PSG SMART CAMPUS ASSISTANT
+===================================================== */
