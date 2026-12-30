@@ -19,6 +19,47 @@ from .services import (
 
 main_bp = Blueprint("main", __name__)
 
+SUPPORTED_LANGUAGES = {
+    "en", "ta", "thanglish", "hi", "te", "ml"
+}
+
+
+# =========================================================
+# LANGUAGE SELECTION
+# =========================================================
+
+def get_response_language(requested_language, question):
+    """
+    Auto:
+      - Tamil script input -> Tamil script response
+      - Hindi script input -> Hindi response
+      - Telugu script input -> Telugu response
+      - Malayalam script input -> Malayalam response
+      - Other input -> English response
+
+    Tanglish:
+      - Only when explicitly selected by the user.
+    """
+
+    requested_language = str(
+        requested_language or "auto"
+    ).strip().lower()
+
+    if requested_language == "auto":
+        detected = detect_language(question)
+
+        # Do not automatically select Tanglish.
+        # Tanglish is an optional manual selection.
+        if detected == "thanglish":
+            return "en"
+
+        return detected
+
+    if requested_language in SUPPORTED_LANGUAGES:
+        return requested_language
+
+    return detect_language(question)
+
 
 # =========================================================
 # HOME — CLEAR RECENT CHATS ON EVERY PAGE LOAD
@@ -27,12 +68,14 @@ main_bp = Blueprint("main", __name__)
 @main_bp.get("/")
 def index():
 
-    # Clear previous browser conversation history.
     session.pop("chat_key", None)
     session["chat_keys"] = []
     session.modified = True
 
-    return render_template("index.html", languages=LANGUAGES)
+    return render_template(
+        "index.html",
+        languages=LANGUAGES
+    )
 
 
 # =========================================================
@@ -44,13 +87,19 @@ def get_chat():
     key = session.get("chat_key")
 
     chat_obj = (
-        ChatSession.query.filter_by(session_key=key).first()
+        ChatSession.query.filter_by(
+            session_key=key
+        ).first()
         if key else None
     )
 
     if not chat_obj:
+
         key = uuid.uuid4().hex
-        chat_obj = ChatSession(session_key=key)
+
+        chat_obj = ChatSession(
+            session_key=key
+        )
 
         db.session.add(chat_obj)
         db.session.commit()
@@ -83,15 +132,22 @@ def conversations():
         chat_keys.append(current_key)
 
     if not chat_keys:
-        return jsonify({"conversations": []})
+        return jsonify({
+            "conversations": []
+        })
 
     chats = (
         ChatSession.query
-        .filter(ChatSession.session_key.in_(chat_keys))
+        .filter(
+            ChatSession.session_key.in_(chat_keys)
+        )
         .all()
     )
 
-    chats.sort(key=lambda item: item.id, reverse=True)
+    chats.sort(
+        key=lambda item: item.id,
+        reverse=True
+    )
 
     result = []
 
@@ -111,11 +167,18 @@ def conversations():
 
         result.append({
             "id": chat_obj.session_key,
-            "title": chat_obj.title or first_question[:70],
-            "active": chat_obj.session_key == current_key
+            "title": (
+                chat_obj.title
+                or first_question[:70]
+            ),
+            "active": (
+                chat_obj.session_key == current_key
+            )
         })
 
-    return jsonify({"conversations": result})
+    return jsonify({
+        "conversations": result
+    })
 
 
 # =========================================================
@@ -126,7 +189,10 @@ def conversations():
 def open_chat():
 
     payload = request.get_json(silent=True) or {}
-    chat_key = (payload.get("chat_id") or "").strip()
+
+    chat_key = (
+        payload.get("chat_id") or ""
+    ).strip()
 
     if not chat_key:
         return jsonify({
@@ -150,15 +216,19 @@ def open_chat():
         }), 404
 
     session["chat_key"] = chat_key
+    session.modified = True
 
     messages = []
 
     for message in chat_obj.messages:
+
         messages.append({
             "role": message.role,
             "content": message.content,
             "language": message.language,
-            "sources": json.loads(message.sources_json or "[]")
+            "sources": json.loads(
+                message.sources_json or "[]"
+            )
         })
 
     return jsonify({
@@ -178,28 +248,35 @@ def chat():
 
     payload = request.get_json(silent=True) or {}
 
-    question = (payload.get("message") or "").strip()
+    question = (
+        payload.get("message") or ""
+    ).strip()
 
     if not question or len(question) > 5000:
         return jsonify({
-            "error": "Please enter a question (maximum 5,000 characters)."
+            "error": (
+                "Please enter a question "
+                "(maximum 5,000 characters)."
+            )
         }), 400
+
+    requested_language = payload.get(
+        "language", "auto"
+    )
+
+    language = get_response_language(
+        requested_language,
+        question
+    )
 
     chat_obj = get_chat()
 
-    requested_language = (
-        payload.get("language") or "auto"
-    ).strip().lower()
-
-    language = (
-        requested_language
-        if requested_language in {"en", "ta", "thanglish", "hi", "te", "ml"}
-        else detect_language(question)
-    )
-
     history = [
-        {"role": m.role, "content": m.content}
-        for m in chat_obj.messages[-6:]
+        {
+            "role": message.role,
+            "content": message.content
+        }
+        for message in chat_obj.messages[-6:]
     ]
 
     db.session.add(
@@ -228,7 +305,10 @@ def chat():
             "title": item.title,
             "source": item.source,
             "page": item.page,
-            "url": item.source_url or "https://www.psgcas.ac.in/"
+            "url": (
+                item.source_url
+                or "https://www.psgcas.ac.in/"
+            )
         }
 
         if source not in sources:
@@ -252,7 +332,10 @@ def chat():
     return jsonify({
         "answer": answer,
         "language": language,
-        "language_name": LANGUAGES.get(language, "English"),
+        "language_name": LANGUAGES.get(
+            language,
+            "English"
+        ),
         "sources": sources,
         "chat_id": chat_obj.session_key,
         "model": model_used
@@ -268,16 +351,21 @@ def history():
 
     chat_obj = get_chat()
 
+    messages = []
+
+    for message in chat_obj.messages:
+
+        messages.append({
+            "role": message.role,
+            "content": message.content,
+            "language": message.language,
+            "sources": json.loads(
+                message.sources_json or "[]"
+            )
+        })
+
     return jsonify({
-        "messages": [
-            {
-                "role": m.role,
-                "content": m.content,
-                "language": m.language,
-                "sources": json.loads(m.sources_json or "[]")
-            }
-            for m in chat_obj.messages
-        ]
+        "messages": messages
     })
 
 
@@ -308,8 +396,9 @@ def regenerate():
     chat_obj = get_chat()
 
     previous = [
-        m for m in chat_obj.messages
-        if m.role == "user"
+        message
+        for message in chat_obj.messages
+        if message.role == "user"
     ]
 
     if not previous:
@@ -317,18 +406,20 @@ def regenerate():
             "error": "No question to regenerate."
         }), 400
 
-    question = previous[-1].content
+    last_message = previous[-1]
+
+    question = last_message.content
 
     payload = request.get_json(silent=True) or {}
 
-    requested_language = (
-        payload.get("language") or previous[-1].language or "auto"
-    ).strip().lower()
+    requested_language = payload.get(
+        "language",
+        last_message.language or "auto"
+    )
 
-    language = (
-        requested_language
-        if requested_language in {"en", "ta", "thanglish", "hi", "te", "ml"}
-        else detect_language(question)
+    language = get_response_language(
+        requested_language,
+        question
     )
 
     context = retrieve_context(question)
@@ -339,15 +430,22 @@ def regenerate():
         context
     )
 
-    sources = [
-        {
-            "title": c.title,
-            "source": c.source,
-            "page": c.page,
-            "url": c.source_url or "https://www.psgcas.ac.in/"
+    sources = []
+
+    for item in context:
+
+        source = {
+            "title": item.title,
+            "source": item.source,
+            "page": item.page,
+            "url": (
+                item.source_url
+                or "https://www.psgcas.ac.in/"
+            )
         }
-        for c in context
-    ]
+
+        if source not in sources:
+            sources.append(source)
 
     db.session.add(
         ChatMessage(
@@ -364,6 +462,10 @@ def regenerate():
     return jsonify({
         "answer": answer,
         "language": language,
+        "language_name": LANGUAGES.get(
+            language,
+            "English"
+        ),
         "sources": sources,
         "model": model_used
     })
@@ -378,12 +480,19 @@ def text_to_speech():
 
     payload = request.get_json(silent=True) or {}
 
-    text = (payload.get("text") or "").strip()
-    language = (payload.get("language") or "en").strip().lower()
+    text = (
+        payload.get("text") or ""
+    ).strip()
+
+    language = (
+        payload.get("language") or "en"
+    ).strip().lower()
 
     if not text or len(text) > 4000:
         return jsonify({
-            "error": "Text must contain 1–4,000 characters."
+            "error": (
+                "Text must contain 1–4,000 characters."
+            )
         }), 400
 
     lang_map = {
@@ -396,6 +505,7 @@ def text_to_speech():
     }
 
     try:
+
         from gtts import gTTS
 
         audio = io.BytesIO()
@@ -416,8 +526,12 @@ def text_to_speech():
         )
 
     except Exception:
+
         return jsonify({
-            "error": "Online voice generation is unavailable. Use the browser voice fallback."
+            "error": (
+                "Online voice generation is unavailable. "
+                "Use the browser voice fallback."
+            )
         }), 503
 
 
@@ -431,11 +545,16 @@ def export_chat():
     chat_obj = get_chat()
 
     try:
+
         from reportlab.lib.pagesizes import A4
         from reportlab.platypus import (
-            SimpleDocTemplate, Paragraph, Spacer
+            SimpleDocTemplate,
+            Paragraph,
+            Spacer
         )
-        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.styles import (
+            getSampleStyleSheet
+        )
         from reportlab.lib.units import mm
 
         buffer = io.BytesIO()
@@ -473,11 +592,17 @@ def export_chat():
                 .replace("\n", "<br/>")
             )
 
-            story += [
-                Paragraph(f"<b>{role}</b>", styles["Heading3"]),
-                Paragraph(safe, styles["BodyText"]),
+            story.extend([
+                Paragraph(
+                    f"<b>{role}</b>",
+                    styles["Heading3"]
+                ),
+                Paragraph(
+                    safe,
+                    styles["BodyText"]
+                ),
                 Spacer(1, 8)
-            ]
+            ])
 
         doc.build(story)
 
@@ -491,6 +616,10 @@ def export_chat():
         )
 
     except Exception:
+
         return jsonify({
-            "error": "PDF export dependency is unavailable. Install reportlab."
+            "error": (
+                "PDF export dependency is unavailable. "
+                "Install reportlab."
+            )
         }), 503
