@@ -112,7 +112,7 @@ a {
 
 .app-shell {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   width: 100%;
   max-width: 1900px;
@@ -707,14 +707,10 @@ h1 span {
   animation: messageEnter .35s ease both;
 }
 
-/* ASSISTANT LEFT */
-
 .message-row.assistant {
   flex-direction: row;
   justify-content: flex-start;
 }
-
-/* USER RIGHT */
 
 .message-row.user {
   flex-direction: row-reverse;
@@ -762,8 +758,6 @@ h1 span {
   margin-left: auto;
 }
 
-/* MESSAGE META */
-
 .message-meta {
   margin: 3px 0 9px 2px;
   color: #98aaca;
@@ -781,8 +775,6 @@ h1 span {
   text-align: right;
 }
 
-/* AI MESSAGE BUBBLE */
-
 .message-row.assistant .message-content {
   display: block;
   width: fit-content;
@@ -797,8 +789,6 @@ h1 span {
   line-height: 1.85;
   overflow-wrap: anywhere;
 }
-
-/* USER MESSAGE BUBBLE */
 
 .message-row.user .message-content {
   display: block;
@@ -1123,7 +1113,7 @@ h1 span {
 
 .admin-login-wrap {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   min-height: 100vh;
   padding: 25px;
@@ -1243,7 +1233,7 @@ h1 span {
 
 .admin-shell {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   height: 100vh;
   overflow: auto;
 }
@@ -1826,4 +1816,276 @@ input:focus-visible {
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
   }
+}
+
+/* ==========================================
+   PSG SMART CAMPUS — PREMIUM VISUAL EFFECTS
+========================================== */
+
+html {
+  background: #070b18;
+}
+
+body {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+/* Animated particle canvas */
+
+#campus-particles {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.48;
+}
+
+/* FIXED BACKGROUND LAYERING */
+
+/* Keep background decorations behind the app */
+.ambient,
+.grid-glow {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Keep website content above background effects */
+.app-shell,
+.admin-login-wrap,
+.admin-shell {
+  position: relative;
+  z-index: 2;
+}
+
+/* Ambient background lighting */
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle at 15% 20%,
+      rgba(32, 116, 190, 0.13),
+      transparent 38%
+    ),
+    radial-gradient(
+      circle at 85% 75%,
+      rgba(126, 72, 210, 0.12),
+      transparent 38%
+    ),
+    #070b18;
+}
+
+/* Custom glowing cursor */
+
+#campus-cursor-glow {
+  position: fixed;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 9999;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.11) 0%,
+    rgba(139, 92, 246, 0.055) 38%,
+    transparent 72%
+  );
+  filter: blur(8px);
+  opacity: 0;
+  transition: opacity .3s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:hover #campus-cursor-glow {
+    opacity: 1;
+  }
+}
+
+/* Premium smooth interactions */
+
+button,
+a,
+input,
+textarea {
+  transition:
+    background .25s ease,
+    border-color .25s ease,
+    box-shadow .25s ease,
+    transform .25s ease;
+}
+
+/* Respect accessibility settings */
+
+@media (prefers-reduced-motion: reduce) {
+  #campus-particles {
+    display: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (pointer: coarse) {
+  #campus-cursor-glow {
+    display: none;
+  }
+}
+
+
+/* =====================================================
+   RECENT CHATS — PREMIUM SIDEBAR FIX
+===================================================== */
+
+#historyList {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+
+    width: 100% !important;
+    max-height: 220px !important;
+
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+
+    padding: 5px 0 !important;
+    box-sizing: border-box !important;
+}
+
+/* Conversation button */
+
+#historyList button.history-item {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 39px !important;
+    height: 39px !important;
+
+    padding: 0 11px !important;
+    margin: 0 !important;
+
+    background: transparent !important;
+    background-color: transparent !important;
+
+    border: 1px solid transparent !important;
+    border-radius: 9px !important;
+
+    color: #a9b7d0 !important;
+
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1.4 !important;
+    text-align: left !important;
+
+    white-space: nowrap !important;
+    overflow: hidden !important;
+
+    cursor: pointer !important;
+
+    box-shadow: none !important;
+
+    transition:
+        background .2s ease,
+        border-color .2s ease,
+        color .2s ease !important;
+}
+
+/* Hover effect */
+
+#historyList button.history-item:hover {
+    background: rgba(100, 150, 220, .10) !important;
+    border-color: rgba(130, 170, 230, .12) !important;
+    color: #edf4ff !important;
+}
+
+/* Active conversation */
+
+#historyList button.history-item.active {
+    background: rgba(76, 226, 239, .09) !important;
+    border-color: rgba(76, 226, 239, .22) !important;
+    color: #e9fbff !important;
+}
+
+/* Clock icon */
+
+#historyList .history-icon {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+
+    flex: 0 0 17px !important;
+    width: 17px !important;
+
+    font-size: 13px !important;
+    color: #7f91b0 !important;
+}
+
+/* Conversation title */
+
+#historyList .history-title {
+    display: block !important;
+
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis !important;
+
+    font-family: inherit !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1.4 !important;
+
+    color: inherit !important;
+}
+
+/* Empty history */
+
+#historyList .history-empty {
+    padding: 10px 11px !important;
+
+    font-size: 11px !important;
+    line-height: 1.5 !important;
+
+    color: #8190aa !important;
+}
+
+/* Custom scrollbar */
+
+#historyList::-webkit-scrollbar {
+    width: 4px;
+}
+
+#historyList::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+#historyList::-webkit-scrollbar-thumb {
+    background: rgba(140, 165, 205, .25);
+    border-radius: 10px;
 }
