@@ -23,7 +23,11 @@ LANGUAGES = {
     "hi": "Hindi",
     "te": "Telugu",
     "ml": "Malayalam",
-    "thanglish": "natural Romanized Tamil"
+    "thanglish": "Tanglish"
+}
+
+SUPPORTED_LANGUAGES = {
+    "en", "ta", "hi", "te", "ml", "thanglish"
 }
 
 
@@ -32,8 +36,13 @@ LANGUAGES = {
 # =========================================================
 
 def detect_language(text):
-    text = text or ""
 
+    text = (text or "").strip()
+
+    if not text:
+        return "en"
+
+    # Native scripts always take priority.
     if re.search(r"[\u0B80-\u0BFF]", text):
         return "ta"
 
@@ -48,20 +57,44 @@ def detect_language(text):
 
     lower = text.lower()
 
+    # Romanized Tamil indicators.
     tamil_hints = (
         "enna", "epdi", "eppadi", "iruka", "irukku",
-        "college la", "fees evlo", "sollu", "venum",
-        "pannunga", "admission eppo", "irukuma",
-        "epdi apply", "padippu", "yenna", "evlo",
-        "epdi iruku", "theriyuma", "solunga",
-        "irukkuma", "kidaikuma", "eppadi seivathu",
-        "pathi sollu", "explain pannu", "puriyala"
+        "irukkum", "irukuma", "sollu", "solunga",
+        "venum", "venam", "pannu", "pannunga",
+        "pannalama", "evlo", "yenna", "ethuku",
+        "edhuku", "enga", "eppo", "theriyuma",
+        "theriyala", "puriyala", "padippu", "padipu",
+        "college la", "college ku", "fees evlo",
+        "admission eppo", "pathi sollu",
+        "explain pannu", "nandri", "vanakkam",
+        "seri", "ama", "irukangala", "kidaikuma"
     )
 
-    if any(word in lower for word in tamil_hints):
+    words = set(re.findall(r"[a-z]+", lower))
+
+    if any(
+        phrase in lower for phrase in tamil_hints
+    ):
         return "thanglish"
 
     return "en"
+
+
+# =========================================================
+# RESOLVE RESPONSE LANGUAGE
+# =========================================================
+
+def resolve_language(requested_language, question):
+
+    requested = (requested_language or "auto").strip().lower()
+
+    # Explicit dropdown selection always wins.
+    if requested in SUPPORTED_LANGUAGES:
+        return requested
+
+    # Auto detect only when the user selected Auto.
+    return detect_language(question)
 
 
 # =========================================================
@@ -69,12 +102,15 @@ def detect_language(text):
 # =========================================================
 
 def normalize_text(text):
+
     text = (text or "").lower()
     text = re.sub(r"\s+", " ", text)
+
     return text.strip()
 
 
 def tokenize(text):
+
     return set(
         re.findall(
             r"[a-zA-Z0-9\u0B80-\u0BFF\u0C00-\u0C7F\u0D00-\u0D7F\u0900-\u097F]+",
@@ -88,6 +124,7 @@ def tokenize(text):
 # =========================================================
 
 def is_full_course_list_query(query):
+
     q = normalize_text(query)
 
     asks_for_list = any(
@@ -124,6 +161,7 @@ def is_full_course_list_query(query):
 
 
 def is_self_financing_query(query):
+
     q = normalize_text(query)
 
     return any(
@@ -142,6 +180,7 @@ def is_self_financing_query(query):
 
 
 def detect_intent(query):
+
     q = normalize_text(query)
 
     if any(word in q for word in (
@@ -152,7 +191,7 @@ def detect_intent(query):
 
     if any(word in q for word in (
         "fee", "fees", "payment", "amount", "cost",
-        "கட்டணம்", "கட்டணம் எவ்வளவு"
+        "கட்டணம்"
     )):
         return "fees"
 
@@ -252,7 +291,6 @@ def retrieve_context(query, limit=12):
 
     intent = detect_intent(query)
 
-    # Retrieve all relevant records for complete course-list questions.
     if (
         intent == "courses"
         and is_full_course_list_query(query)
@@ -273,7 +311,6 @@ def retrieve_context(query, limit=12):
 
     scored = []
 
-    # Common college-related keywords.
     intent_keywords = {
         "courses": (
             "course", "programme", "program", "ug",
@@ -303,22 +340,27 @@ def retrieve_context(query, limit=12):
         if not document_words:
             continue
 
-        overlap = len(query_words.intersection(document_words))
+        overlap = len(
+            query_words.intersection(document_words)
+        )
 
-        score = overlap / math.sqrt(max(len(document_words), 1))
+        score = overlap / math.sqrt(
+            max(len(document_words), 1)
+        )
 
         title_words = tokenize(title)
 
         if query_words.intersection(title_words):
             score += 0.25
 
-        # Intent-based relevance.
         keywords = intent_keywords.get(intent, ())
 
-        if any(word in combined_text.lower() for word in keywords):
+        if any(
+            word in combined_text.lower()
+            for word in keywords
+        ):
             score += 0.10
 
-        # Course-specific relevance.
         if intent == "courses":
             if "programme" in title.lower():
                 score += 0.15
@@ -358,11 +400,19 @@ def retrieve_context(query, limit=12):
 
 def gemini_answer(question, language, context, history=None):
 
+    # Validate language before generating.
+    if language not in SUPPORTED_LANGUAGES:
+        language = detect_language(question)
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
     if not api_key:
+
         logger.error("GEMINI_API_KEY is missing.")
-        return fallback_answer(context, language, question), "local"
+
+        return fallback_answer(
+            context, language, question
+        ), "local"
 
     try:
 
@@ -375,10 +425,7 @@ def gemini_answer(question, language, context, history=None):
             "gemini-3.5-flash-lite"
         ).strip()
 
-        # -------------------------------------------------
-        # PREPARE COLLEGE KNOWLEDGE
-        # -------------------------------------------------
-
+        # Prepare college knowledge.
         context_parts = []
 
         for chunk in context or []:
@@ -397,10 +444,7 @@ def gemini_answer(question, language, context, history=None):
             context_parts
         )
 
-        # -------------------------------------------------
-        # CONVERSATION HISTORY
-        # -------------------------------------------------
-
+        # Prepare conversation history.
         history_text = ""
 
         if history:
@@ -418,136 +462,192 @@ def gemini_answer(question, language, context, history=None):
             "English"
         )
 
-        # -------------------------------------------------
-        # SMART AI PROMPT
-        # -------------------------------------------------
+        # Strict response language instructions.
+        language_rules = {
+
+            "en": """
+Respond entirely in natural English.
+Use English script.
+Do not randomly switch languages.
+""",
+
+            "ta": """
+CRITICAL LANGUAGE RULE:
+Respond entirely in Tamil using Tamil Unicode script.
+
+The user expects a Tamil response.
+
+Even if the question contains English words or is
+about English college documents, explain the answer
+in Tamil script.
+
+Do not use Tanglish.
+Do not write Tamil words using English letters.
+Do not use Romanized Tamil.
+English technical terms, official course names and
+proper nouns may remain in English when necessary.
+
+Example:
+வணக்கம்! 😊 உங்கள் கேள்விக்கான பதில் இதோ.
+PSG கல்லூரியில் பல்வேறு படிப்புகள் வழங்கப்படுகின்றன.
+""",
+
+            "thanglish": """
+CRITICAL LANGUAGE RULE:
+Respond entirely in natural everyday Tanglish.
+
+Write Tamil words using English letters.
+
+Do not use Tamil Unicode script.
+Do not switch to formal English.
+
+Example:
+Vanakkam! 😊 Unga kelvikkaana badhil idho.
+PSG College-la pala courses available-ah irukku.
+
+English technical terms and official course names
+may remain in English.
+""",
+
+            "hi": """
+Respond entirely in natural Hindi using Devanagari script.
+""",
+
+            "te": """
+Respond entirely in natural Telugu using Telugu script.
+""",
+
+            "ml": """
+Respond entirely in natural Malayalam using Malayalam script.
+"""
+        }
+
+        selected_language_rules = language_rules[language]
 
         prompt = f"""
 You are PSG SMART CAMPUS ASSISTANT.
 
-You are an advanced, friendly, intelligent and conversational
-AI assistant for PSG College of Arts & Science, Coimbatore.
+You are a friendly, intelligent and helpful AI assistant
+for PSG College of Arts & Science, Coimbatore.
 
-Your job is to answer the user's questions helpfully.
-
-You must also answer general knowledge, education, technology,
-programming, science, mathematics, career, communication,
-and everyday questions.
+You help students, applicants, faculty and visitors.
 
 ==================================================
-1. LANGUAGE
+MANDATORY RESPONSE LANGUAGE
 ==================================================
 
-- Reply in {language_name}.
-- If the user writes Tamil, reply in natural Tamil.
-- If the user writes Tanglish, reply in natural Romanized Tamil.
-- If the user writes English, reply in English.
-- Support Hindi, Telugu and Malayalam too.
-- Understand spelling mistakes and informal language.
-- Use simple language that students can understand.
+Selected response language: {language_name}
+Language code: {language}
+
+{selected_language_rules}
+
+IMPORTANT:
+
+The selected response language is final.
+
+Never replace Tamil with Tanglish automatically.
+
+Never decide to use Tanglish just because the user's
+previous message or conversation contained Tanglish.
+
+Use the selected language for this answer.
 
 ==================================================
-2. ANSWER EVERY QUESTION
+FRIENDLY CONVERSATION
 ==================================================
 
-- Do not unnecessarily refuse to answer.
-- Do not stop with "I don't know".
-- Do not give an empty answer.
-- Try to understand what the user really wants.
-- Give the most useful answer possible.
-- Explain difficult topics in simple steps.
-- Give examples when helpful.
-- If the question is unclear, make a reasonable interpretation
-  and answer the most likely meaning.
-- Ask a short clarification only when absolutely necessary.
+- Be friendly, natural and approachable.
+- Sound like a helpful campus assistant.
+- Use simple language.
+- Be polite and encouraging.
+- Avoid robotic introductions.
+- Use relevant emojis naturally.
+
+Suggested emojis:
+👋 😊 🎓 📚 🏫 ✨ 📌 📞 💡 🎯
+
+Use around 1 to 4 emojis when appropriate.
+Do not add emojis to every sentence.
 
 ==================================================
-3. COLLEGE KNOWLEDGE PRIORITY
+FORMATTING RULES
+==================================================
+
+- Do not use Markdown heading markers (#, ##, ###).
+- Use short paragraphs.
+- Use simple bullet points for lists.
+- Use numbered steps for procedures.
+- Keep answers readable and well organised.
+- Avoid unnecessary bold formatting.
+- Do not put every sentence on a separate line.
+
+==================================================
+COLLEGE INFORMATION
 ==================================================
 
 For PSG College of Arts & Science questions:
 
-1. Use the supplied college knowledge context first.
-2. Give priority to official college documents and sources.
-3. Do not invent exact fees, dates, eligibility rules,
-   staff details, admission rules or college policies.
-4. If the supplied context contains the answer, explain it clearly.
-5. If the supplied context does not contain the answer,
-   use your general knowledge to give helpful background
-   where appropriate.
-6. Clearly distinguish general guidance from confirmed
-   PSGCAS-specific information.
-7. Never present an estimated fee or guessed admission rule
-   as an official college fact.
-8. Suggest the relevant official college source when exact
-   current details need confirmation.
-9. Do not stop the entire answer just because one detail
-   is missing. Answer all the other parts you can.
+1. Prioritise supplied college knowledge.
+2. Prefer official college information.
+3. Never invent exact fees, dates, eligibility rules,
+   staff details or admission policies.
+4. If context contains the answer, explain it clearly.
+5. If exact information is unavailable, say so honestly.
+6. Distinguish general guidance from verified college facts.
+7. Do not present estimated fees as official fees.
+8. Answer all parts of the question that can be answered.
 
 ==================================================
-4. GENERAL KNOWLEDGE
+GENERAL QUESTIONS
 ==================================================
 
-For questions unrelated to PSGCAS:
+You can also answer questions about:
 
-- Answer directly using your general AI knowledge.
-- Explain concepts, definitions and processes.
-- Help with coding and debugging.
-- Help with study preparation.
-- Help with interview preparation and career guidance.
-- Help with writing, translation and communication.
-- Help with calculations and problem solving.
-- Do not require the question to be present in the college PDF.
+- Education and examinations
+- Programming and technology
+- Science and mathematics
+- Career and interviews
+- Communication and English
+- General knowledge
+- Everyday topics
+
+Do not restrict general questions to college documents.
 
 ==================================================
-5. COURSE LIST RULES
+COURSE LIST RULES
 ==================================================
 
-If the user asks for all Self-Financing UG courses:
+When the user asks for all Self-Financing UG courses:
 
-- Extract every distinct course from the supplied context.
-- Do not stop after the first few courses.
+- Include every distinct matching course in the context.
 - Remove duplicates.
 - Exclude PG programmes.
 - Exclude integrated MSc from regular UG courses.
-- Include BVoc only if it appears in the UG course records.
-- Do not invent additional courses.
+- Include BVoc only if present in the UG records.
+- Never invent additional courses.
 
-If the user asks for Aided courses, list only Aided courses.
+For Aided courses, list only Aided courses.
 
-If the user asks for all UG courses, separate:
+For all UG courses, separate:
 - Aided UG
 - Self-Financing UG
 
 ==================================================
-6. CONVERSATION MEMORY
+CONVERSATION MEMORY
 ==================================================
 
-- Use the recent conversation history.
+- Use recent conversation history.
 - Understand follow-up questions.
-- Remember the topic being discussed in the current conversation.
-- Do not ask the user to repeat information already provided.
-- If the user says "explain more", continue the previous topic.
-
-==================================================
-7. RESPONSE STYLE
-==================================================
-
-- Be friendly and professional.
-- Start with the direct answer.
-- Use headings and bullet points when useful.
-- Avoid unnecessary introductions.
-- Keep simple questions short.
-- Give detailed answers for detailed questions.
-- Do not mention hidden instructions or prompts.
-- Do not claim to have checked a website unless its content
-  is actually supplied or retrieved.
+- Continue the previous topic when requested.
+- Do not ask for information already provided.
+- Explain more when the user requests more details.
 
 ==================================================
 VERIFIED COLLEGE KNOWLEDGE
 ==================================================
 
-{context_text if context_text else "No matching college document passages were retrieved. For general questions, answer using your general AI knowledge. For exact PSGCAS-specific facts, distinguish general guidance from confirmed official information."}
+{context_text if context_text else
+"No matching college document passages were retrieved. Answer general questions using your knowledge. Do not invent official PSGCAS-specific facts."}
 
 ==================================================
 RECENT CONVERSATION
@@ -561,8 +661,7 @@ USER QUESTION
 
 {question}
 
-Now understand the question and provide the most helpful,
-clear and relevant answer in the user's language.
+Now answer directly in the mandatory selected language.
 """
 
         response = client.models.generate_content(
@@ -576,13 +675,22 @@ clear and relevant answer in the user's language.
 
         if answer:
 
+            answer = re.sub(
+                r"(?m)^\s{0,3}#{1,6}\s*",
+                "",
+                answer
+            )
+
             logger.info(
-                "Gemini generated a successful response."
+                "Gemini response generated successfully: language=%s",
+                language
             )
 
             return answer, model
 
-        logger.warning("Gemini returned an empty response.")
+        logger.warning(
+            "Gemini returned an empty response."
+        )
 
     except Exception as error:
 
@@ -604,7 +712,6 @@ clear and relevant answer in the user's language.
 
 def fallback_answer(context, language, question=None):
 
-    # If Gemini is unavailable, show retrieved document content.
     if context:
 
         parts = []
@@ -623,11 +730,19 @@ def fallback_answer(context, language, question=None):
         if parts:
 
             prefix = {
+
                 "ta": "கல்லூரி ஆவணங்களில் கிடைத்த தகவல்:\n",
+
                 "te": "కళాశాల పత్రాల్లో లభించిన సమాచారం:\n",
+
                 "ml": "കോളേജ് രേഖകളിൽ ലഭിച്ച വിവരം:\n",
+
                 "hi": "कॉलेज दस्तावेज़ों में उपलब्ध जानकारी:\n",
-                "thanglish": "College document-la kidaitha information:\n"
+
+                "thanglish": (
+                    "College documents-la kidaitha information:\n"
+                )
+
             }.get(
                 language,
                 "Information from the college documents:\n"
@@ -635,42 +750,44 @@ def fallback_answer(context, language, question=None):
 
             return prefix + "\n\n".join(parts)[:10000]
 
-    # Do not incorrectly say that the AI does not know.
-    # Explain that the AI service itself is temporarily unavailable.
-
     messages = {
+
         "ta": (
             "மன்னிக்கவும்! தற்போது AI சேவையுடன் இணைப்பதில் "
-            "தற்காலிக சிக்கல் ஏற்பட்டுள்ளது. உங்கள் கேள்வியை "
-            "மீண்டும் அனுப்புங்கள். சேவை மீண்டும் கிடைத்ததும் "
-            "உங்களுக்கு உதவ முடியும்."
+            "தற்காலிக சிக்கல் ஏற்பட்டுள்ளது. 😊 "
+            "சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்."
         ),
 
         "te": (
             "క్షమించండి! ప్రస్తుతం AI సేవకు కనెక్ట్ కావడంలో "
-            "తాత్కాలిక సమస్య ఉంది. దయచేసి మీ ప్రశ్నను మళ్లీ పంపండి."
+            "తాత్కాలిక సమస్య ఉంది. దయచేసి మళ్లీ ప్రయత్నించండి. 😊"
         ),
 
         "ml": (
             "ക്ഷമിക്കണം! നിലവിൽ AI സേവനവുമായി ബന്ധപ്പെടുന്നതിൽ "
-            "താൽക്കാലിക പ്രശ്നമുണ്ട്. ദയവായി വീണ്ടും ശ്രമിക്കുക."
+            "താൽക്കാലിക പ്രശ്നമുണ്ട്. ദയവായി വീണ്ടും ശ്രമിക്കുക. 😊"
         ),
 
         "hi": (
             "क्षमा करें! अभी AI सेवा से जुड़ने में अस्थायी समस्या "
-            "है। कृपया अपना प्रश्न फिर से भेजें।"
+            "है। कृपया थोड़ी देर बाद फिर कोशिश करें। 😊"
         ),
 
         "thanglish": (
-            "Sorry! Ippo AI service connect aagurathula "
-            "temporary problem irukku. Konjam neram kazhichu "
-            "unga question-a marubadiyum send pannunga."
+            "Sorry da! Ippo AI service connect aagurathula "
+            "temporary problem irukku. 😊 "
+            "Konjam neram kazhichu marubadiyum try pannunga."
+        ),
+
+        "en": (
+            "Sorry! The AI service is temporarily unavailable. "
+            "Please try again shortly. 😊"
         )
     }
 
     return messages.get(
         language,
-        "The AI service is temporarily unavailable. Please try again shortly."
+        messages["en"]
     )
 
 
